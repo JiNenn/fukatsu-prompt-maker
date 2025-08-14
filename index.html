@@ -1,0 +1,491 @@
+﻿<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>深津式プロンプトメーカー｜ブラウザ内完結</title>
+<meta name="description" content="GUI入力をもとに深津式プロンプトを自動生成。API・DB不使用、ブラウザ内で完結。" />
+<style>
+  /* ===== Design Tokens ===== */
+  :root{
+    --bg:#f7f9fc; --panel:#ffffff; --ink:#0f172a; --muted:#475569;
+    --border:#e2e8f0; --accent:#2563eb; --danger:#ef4444;
+    --ok:#16a34a; --warn:#d97706;
+    --radius:14px; --radius-sm:10px; --shadow:0 10px 30px rgba(15,23,42,.06);
+    --ring:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    --space:16px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0b1220; --panel:#0f172a; --ink:#e6edf7; --muted:#9fb0c7;
+      --border:#1f2a44; --accent:#3b82f6; --danger:#f87171;
+      --ok:#22c55e; --warn:#f59e0b;
+      --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:radial-gradient(1200px 800px at 70% -200px, #eaf2ff 0%, var(--bg) 40%) no-repeat;
+    color:var(--ink);
+    font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,
+         "Helvetica Neue","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,Arial,"Noto Sans JP",sans-serif
+  }
+  .wrap{max-width:1200px;margin:0 auto;padding:24px}
+
+  /* Appbar */
+  .appbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+  .appbar h1{font-size:1.35rem;margin:0;font-weight:700;letter-spacing:.02em}
+  .appbar .hint{font-size:.9rem;margin-left:8px}
+
+  /* Grid */
+  .grid{display:grid;gap:var(--space)}
+  @media(min-width:980px){.grid{grid-template-columns:1fr 1fr}}
+
+  /* Card */
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px;position:relative;box-shadow:var(--shadow)}
+  .card h2{margin:0 0 10px;font-size:1.05rem}
+  .card + .card{margin-top:12px}
+  .card .card{background:transparent;border-color:transparent;box-shadow:none;padding:0}
+
+  label{display:block;font-size:.9rem;margin:10px 0 6px;color:var(--muted)}
+  input[type="text"],textarea,select{
+    width:100%;padding:11px 12px;border:1px solid var(--border);
+    border-radius:12px;background:#fff;color:var(--ink);outline:none
+  }
+  @media (prefers-color-scheme: dark){
+    input[type="text"],textarea,select{background:#0c1426}
+  }
+  input[type="text"]:focus,textarea:focus,select:focus{box-shadow:var(--ring);border-color:color-mix(in srgb, var(--accent) 50%, var(--border))}
+  textarea{min-height:160px;resize:vertical}
+
+  /* Toolbar (range) */
+  .toolbar{position:sticky;top:-10px;z-index:5;display:flex;justify-content:flex-end}
+  .toolbar-inner{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);
+    background:color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter:saturate(140%) blur(4px); border-radius:999px; box-shadow:var(--shadow)}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px dashed var(--border);
+    border-radius:999px;font-size:.9rem;color:var(--muted);background:#fff;white-space:nowrap}
+
+  .compact-limit{display:flex;align-items:center;gap:10px}
+  .compact-limit label{margin:0;color:var(--muted);font-size:.85rem}
+  .compact-limit input[type="range"]{width:160px;height:6px}
+  .compact-limit .hint{margin:0}
+  input[type="range"]{appearance:none;background:linear-gradient(to right, var(--accent) 0, var(--accent) 0) no-repeat, #e5eaf3;border-radius:999px}
+  input[type="range"]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border-radius:50%;background:var(--panel);border:2px solid var(--accent);box-shadow:var(--shadow)}
+  input[type="range"]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--panel);border:2px solid var(--accent)}
+
+  .btn{cursor:pointer;border:1px solid var(--border);background:#fff;color:var(--ink);padding:10px 14px;border-radius:12px;transition:.15s ease}
+  .btn:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+  .btn:focus-visible{outline:none;box-shadow:var(--ring)}
+  .btn.primary{background:var(--accent);color:#fff;border:none}
+  .btn.icon{padding:6px 10px}
+  .btn.danger{border-color:#fecaca;color:#b91c1c;background:#fff}
+
+  .footer{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .hint{font-size:.85rem;color:var(--muted)}
+  .output{white-space:pre-wrap;background:#ffffff;border:1px solid var(--border);border-radius:var(--radius);padding:14px;min-height:280px;font-family:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace}
+  @media (prefers-color-scheme: dark){.output{background:#0c1426}}
+
+  .kbd{font-family:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;background:#fff;border:1px solid var(--border);padding:2px 6px;border-radius:6px}
+  .mono{font-family:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace}
+  .constraints-list{display:grid;gap:8px}
+  .constraint-item{display:flex;gap:8px;align-items:center}
+  .constraint-item input[type="text"]{flex:1}
+
+  /* Toast */
+  .toast{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:9999}
+  .toast .item{background:var(--panel);border:1px solid var(--border);border-left:6px solid var(--accent);padding:10px 12px;border-radius:var(--radius-sm);box-shadow:var(--shadow)}
+  .toast .item.ok{border-left-color:var(--ok)}
+  .toast .item.warn{border-left-color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="appbar">
+    <h1>深津式プロンプトメーカー <span class="hint">（ブラウザ内完結／API・DB不使用）</span></h1>
+    <div class="hint"><span class="kbd">Ctrl</span> + <span class="kbd">Enter</span> で再生成</div>
+  </div>
+
+  <div class="grid">
+    <!-- 左：入力 -->
+    <section class="card" id="leftCard">
+      <!-- Top-right toolbar (文字数目安) -->
+      <div class="toolbar" aria-hidden="true">
+        <div class="toolbar-inner">
+          <div class="compact-limit">
+            <label for="limit">文字数目安</label>
+            <input id="limit" type="range" min="0" max="1200" step="50" value="0" />
+            <div class="hint">現在：<span id="limitVal">指定なし</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>文脈 / 入力文</h2>
+        <label class="hint" for="context" id="ctx-help">背景・前提・素材・要件などを貼り付け</label>
+        <textarea aria-describedby="ctx-help" id="context" placeholder="例：案件の背景、目的、現状の課題、既存の情報…"></textarea>
+      </div>
+
+      <div class="card">
+        <h2>ロール</h2>
+        <label class="hint" for="role" id="role-help">「あなたは〜です。」のかたちで役割を定義（自由入力でも可）</label>
+        <input aria-describedby="role-help" id="role" type="text" placeholder="例：一流のITコンサルタント" />
+        <div class="hint">※「あなたは…です。」と入力した場合は重複出力にならないよう自動調整します</div>
+
+        <!-- ユーモア設定（大喜利あるある） -->
+        <div class="inline-controls" style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+          <label class="pill" style="cursor:pointer;">
+            <input id="humor" type="checkbox" style="margin-right:6px" />
+            大喜利ユーモアを添える
+          </label>
+          <button id="reroll" class="btn icon" type="button" title="ユーモアを入れ替え">🎲</button>
+        </div>
+        <div id="humorPreview" class="hint" style="display:none;margin-top:6px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>制約条件（箇条書き）</h2>
+        <label class="hint">1項目＝1行。Enterで改行、Ctrl+Enterで再生成。＋で行追加、🗑で削除。</label>
+        <div id="constraintsList" class="constraints-list"></div>
+        <div class="footer">
+          <button id="addConstraint" class="btn icon" type="button" aria-label="制約条件を追加">＋ 項目を追加</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右：出力 -->
+    <section class="card" id="rightCard">
+      <div class="card" style="margin:0;">
+        <h2>出力形式 / プロセス</h2>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end;">
+          <div>
+            <label for="format">出力形式</label>
+            <select id="format">
+              <option value="plain">プレーンテキスト</option>
+              <option value="bullet">箇条書き</option>
+              <option value="markdown">Markdown</option>
+              <option value="json">JSON（項目ラベル付き）</option>
+            </select>
+          </div>
+          <div>
+            <label for="process">プロセス指示（任意）</label>
+            <input id="process" type="text" placeholder="例：Step1で要点抽出→Step2で再構成" />
+          </div>
+        </div>
+        <div class="footer">
+          <button id="gen" class="btn primary" type="button">プロンプト生成</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>文体・トーン</h2>
+        <select id="tone">
+          <option value="">指定なし</option>
+          <option value="敬体">です・ます（敬体）</option>
+          <option value="常体">である調（常体）</option>
+        </select>
+      </div>
+
+      <div class="card">
+        <h2>生成された 深津式プロンプト</h2>
+        <div id="out" class="output" aria-live="polite"></div>
+      </div>
+
+      <div class="footer">
+        <button id="copy" class="btn" type="button">結果をコピー</button>
+        <button id="share" class="btn" type="button">共有</button>
+        <button id="link" class="btn" type="button">現在の設定URLを生成</button>
+        <button id="reset" class="btn" type="button">初期化</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast" aria-live="polite"></div>
+
+<script>
+  const qs = (s)=>document.querySelector(s);
+  const $role=qs('#role'), $context=qs('#context'), $limit=qs('#limit'),
+        $tone=qs('#tone'), $format=qs('#format'), $process=qs('#process'),
+        $out=qs('#out'), $limitVal=qs('#limitVal'),
+        $constraintsList=qs('#constraintsList'), $addConstraint=qs('#addConstraint'),
+        $humor=qs('#humor'), $reroll=qs('#reroll'), $humorPreview=qs('#humorPreview');
+
+  const STORE_KEY='fukatsu-prompt-maker:v4';
+
+  // 大喜利「あるある」6本（個性を出し過ぎない汎用ボケ）
+  const HUMORS = [
+    'もしも戦国時代にWi-Fiがあったら真っ先に整備する城主です。',
+    '締切前日に最高速度を出すタイプです。',
+    'まずはググって、だいたいStack Overflowに辿り着く旅人です。',
+    '会議が5分延びると寿命が5分縮む気がする現実主義者です。',
+    '仕様書の「後で検討」を見つけると付箋を量産する管理人です。',
+    'とりあえずTODOに入れて安心しがちな参謀です。'
+  ];
+  let humorIdx = Math.floor(Math.random()*HUMORS.length);
+
+  // Range track fill update
+  function paintRange(){
+    const v = Number($limit.value), max = Number($limit.max);
+    const pct = max ? (v/max)*100 : 0;
+    $limit.style.backgroundSize = pct + '% 100%';
+  }
+
+  // Toast helper
+  function toast(msg,type='ok',ms=1800){
+    const host = qs('#toast');
+    const el = document.createElement('div');
+    el.className = 'item ' + (type||'');
+    el.textContent = msg;
+    host.appendChild(el);
+    setTimeout(()=>{ el.style.opacity='0'; el.style.transform='translateY(6px)'; }, Math.max(300, ms-300));
+    setTimeout(()=>{ el.remove(); }, ms);
+  }
+
+  // 制約：追加・削除
+  function addConstraintItem(value=''){
+    const row = document.createElement('div');
+    row.className = 'constraint-item';
+
+    const star = document.createElement('span');
+    star.className = 'hint';
+    star.textContent = '＊';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '例：専門用語は最小限にする';
+    input.value = value;
+    input.addEventListener('input', render);
+    input.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter' && !e.shiftKey){
+        e.preventDefault();
+        addConstraintItem('');
+        const inputs = $constraintsList.querySelectorAll('input');
+        inputs[inputs.length-1]?.focus();
+      }
+    });
+
+    const del = document.createElement('button');
+    del.className = 'btn icon danger';
+    del.type = 'button';
+    del.title = '削除';
+    del.setAttribute('aria-label','この制約を削除');
+    del.textContent = '🗑';
+    del.addEventListener('click', ()=>{ row.remove(); render(); });
+
+    row.appendChild(star);
+    row.appendChild(input);
+    row.appendChild(del);
+    $constraintsList.appendChild(row);
+  }
+  $addConstraint.addEventListener('click', ()=>{ addConstraintItem(''); render(); });
+
+  function getConstraintValues(){
+    return Array.from($constraintsList.querySelectorAll('input'))
+      .map(i=>i.value.trim())
+      .filter(Boolean);
+  }
+  function setConstraintValues(arr){
+    $constraintsList.innerHTML='';
+    (arr && arr.length ? arr : ['']).forEach(v=>addConstraintItem(v));
+  }
+
+  // 状態
+  function load(){
+    const url = new URL(location.href);
+    const st = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    const get = (k, def='') => url.searchParams.get(k) ?? st[k] ?? def;
+
+    $context.value     = get('context');
+    $role.value        = get('role');
+    $limit.value       = Number(get('limit','0'));
+    $tone.value        = get('tone');
+    $format.value      = get('format','plain');
+    $process.value     = get('process');
+
+    // ユーモア設定の復元
+    if($humor) $humor.checked = (get('humor','false') === 'true');
+    humorIdx = Math.min(Math.max(parseInt(get('humorIdx','0'),10) || 0, 0), HUMORS.length-1);
+
+    const cstr = get('constraints'); // \n 区切り or JSON
+    let arr = [];
+    try{
+      arr = cstr ? JSON.parse(cstr) : [];
+      if(!Array.isArray(arr)) arr = [];
+    }catch{
+      arr = (cstr||'').split('\n').map(s=>s.trim()).filter(Boolean);
+    }
+
+    setConstraintValues(arr.length?arr:['']);
+    updateLimitView();
+    paintRange();
+    updateHumorPreview();
+  }
+
+  function save(){
+    const st = {
+      context:$context.value, role:$role.value, limit:$limit.value,
+      tone:$tone.value, format:$format.value, process:$process.value,
+      constraints: JSON.stringify(getConstraintValues()),
+      humor: $humor?.checked || false,
+      humorIdx
+    };
+    localStorage.setItem(STORE_KEY, JSON.stringify(st));
+  }
+
+  function updateLimitView(){
+    const v = Number($limit.value);
+    $limitVal.textContent = v>0 ? `約 ${v} 文字` : '指定なし';
+  }
+
+  // 既存の normalizeRole（後方互換）
+  function normalizeRole(raw){
+    const s = (raw||'').trim();
+    if(!s) return '';
+    const startsWithYou = /^(あなたは|貴方は)/.test(s);
+    if(startsWithYou) return s.endsWith('。')? s : s + '。';
+    return `あなたは ${s.replace(/[。\.]$/,'')}。`;
+  }
+
+  // ベース（あなたは ～）を句点なしで返す
+  function normalizedBase(raw){
+    const s = (raw||'').trim();
+    if(!s) return '';
+    const startsWithYou = /^(あなたは|貴方は)/.test(s);
+    const core = startsWithYou ? s.replace(/^(あなたは|貴方は)\s*/, '') : s;
+    return `あなたは ${core.replace(/[。\.]$/,'').trim()}`;
+  }
+
+  // ユーモア反映のロール文
+  function buildRole(){
+    if(!$humor?.checked) return normalizeRole($role.value);
+    const base = normalizedBase($role.value);
+    const suffix = HUMORS[humorIdx] || HUMORS[0];
+    if(base) return `${base}、${suffix}`;
+    return `あなたは${suffix}`;
+  }
+
+  function updateHumorPreview(){
+    if(!$humorPreview) return;
+    if($humor?.checked){
+      const base = normalizedBase($role.value);
+      const suffix = HUMORS[humorIdx];
+      $humorPreview.style.display = 'block';
+      $humorPreview.textContent = base ? `${base}、${suffix}` : `あなたは${suffix}`;
+    }else{
+      $humorPreview.style.display = 'none';
+      $humorPreview.textContent = '';
+    }
+  }
+
+  // 制約をまとめる
+  function buildConstraints(){
+    const list = getConstraintValues();
+    const c = [];
+    const lim = Number($limit.value||0);
+    if(lim>0) c.push(`文字数は約${lim}字（超過しないよう配慮）`);
+    if($tone.value) c.push(`文体は${$tone.value}に統一`);
+    c.push(...list);
+    if($format.value==='bullet') c.push('出力は箇条書き（最大5項目）');
+    if($format.value==='markdown') c.push('出力はMarkdown（見出し・箇条書きを適切に使用）');
+    if($format.value==='json') c.push('出力はJSON（keys: summary, points, risks, next_actions）');
+    return c;
+  }
+
+  // プロンプト生成
+  function buildPrompt(){
+    const role = buildRole(); // ← ユーモア対応
+    const ctx  = $context.value.trim();
+    const proc = $process.value.trim();
+    const constraints = buildConstraints();
+
+    let tpl = '';
+    tpl += `# 命令書：\n`;
+    if(role) tpl += role + '\n';
+    tpl += `以下の制約条件と入力文をもとに、最高の結果を出力してください。\n\n`;
+
+    if(constraints.length){
+      tpl += `# 制約条件：\n`;
+      for(const c of constraints){ tpl += `＊ ${c}\n`; }
+      tpl += `\n`;
+    }
+
+    tpl += `# 入力文：\n`;
+    tpl += `${ctx || '(ここにユーザーの素材や背景が入ります)'}\n\n`;
+
+    if(proc){ tpl += `# プロセス指示：\n${proc}\n\n`; }
+
+    tpl += `# 出力文：\n`;
+    switch($format.value){
+      case 'bullet':
+        tpl += `- 要点1\n- 要点2\n- 要点3\n`;
+        break;
+      case 'markdown':
+        tpl += `## 要約\n\n- ポイント1\n- ポイント2\n\n## 次のアクション\n- …\n`;
+        break;
+      case 'json':
+        tpl += `{\n  "summary": "",\n  "points": ["",""],\n  "risks": [""],\n  "next_actions": [""]\n}\n`;
+        break;
+      default:
+        tpl += `(ここに最終出力を記述)\n`;
+    }
+    return tpl;
+  }
+
+  // Debounce
+  let raf; function scheduleRender(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(render); }
+
+  function render(){
+    save();
+    $out.textContent = buildPrompt();
+  }
+
+  // Events
+  document.addEventListener('input', (e)=>{
+    if(['context','role','limit','tone','format','process'].includes(e.target.id)){
+      if(e.target === $limit){ updateLimitView(); paintRange(); }
+      if(e.target === $role){ updateHumorPreview(); }
+      scheduleRender();
+    }
+  });
+  document.addEventListener('keydown', (e)=>{
+    if((e.ctrlKey||e.metaKey) && e.key==='Enter'){ e.preventDefault(); render(); }
+  });
+  document.getElementById('gen').addEventListener('click', render);
+  document.getElementById('copy').addEventListener('click', async ()=>{
+    try{ await navigator.clipboard.writeText($out.textContent||''); toast('コピーしました','ok'); }
+    catch{ toast('コピーに失敗しました','warn'); }
+  });
+  document.getElementById('share').addEventListener('click', async ()=>{
+    const text = $out.textContent||'';
+    if(navigator.share){ try{ await navigator.share({text}); }catch{} }
+    else { try{ await navigator.clipboard.writeText(text); }catch{} toast('共有API不可のためコピーしました','warn',2500); }
+  });
+  document.getElementById('reset').addEventListener('click', ()=>{
+    if(!confirm('保存済み設定を削除して初期化します。よろしいですか？')) return;
+    localStorage.removeItem(STORE_KEY);
+    location.href = location.pathname;
+  });
+  document.getElementById('link').addEventListener('click', ()=>{
+    const params = new URLSearchParams({
+      context:$context.value, role:$role.value, limit:$limit.value, tone:$tone.value,
+      format:$format.value, process:$process.value,
+      constraints: JSON.stringify(getConstraintValues()),
+      humor: String($humor?.checked || false),
+      humorIdx: String(humorIdx)
+    });
+    const url = location.origin + location.pathname + '?' + params.toString();
+    if(url.length > 1800){ toast('URLが長すぎる可能性があります（コピーは実行）','warn',2500); }
+    navigator.clipboard.writeText(url).then(()=>toast('現在の設定URLをコピーしました','ok'));
+  });
+
+  $humor?.addEventListener('change', ()=>{ updateHumorPreview(); render(); });
+  $reroll?.addEventListener('click', ()=>{ humorIdx = (humorIdx + 1) % HUMORS.length; updateHumorPreview(); render(); });
+
+  // 初期化
+  load(); render();
+</script>
+</body>
+</html>
